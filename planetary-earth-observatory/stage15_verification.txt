@@ -1,0 +1,42 @@
+================================================================================
+STAGE 15 — TECHNICAL INTEGRATION AUDIT (Etappe 2/3): FINAL VERIFICATION
+Datum: laufend (Fortsetzung Etappe 3)
+Status: BESTANDEN
+================================================================================
+
+1) PYTHON-TESTSUITE (pytest)
+--------------------------------------------------------------------------------
+Befehl : python -m pytest -q --tb=short --maxfail=5 .
+Ergebnis: [AUSFÜHRUNG] Status: BESTANDEN · Exit-Code: 0 · Dauer: 0.855 s
+Ausgabe: 130 passed, 0 failed, 0 errors, 0 skipped (130 gesamt)
+
+Enthält u. a.:
+- test_cutaway_integration.js / zugehörige Python-Tests: cutaway-Registrierung
+  über die echte interaction.register({id, object, meta})-API, alle 9 Targets,
+  module:'cutaway', Klassifikation MODEL.
+- test_livedata_integration.js-Abdeckung: Cache-Key pro Ort (kein Berlin-
+  Hardcoding), fetchedAt-Zeitstempel, Offline-Wiederherstellung aus Cache,
+  Scheduler-Race-Schutz, WMO-WeatherCode-Mapping (explizit in livedata.js).
+- test_app.py: Dateistruktur, index.html-Referenzen, Shader-Konsistenz.
+
+2) NODE-SMOKE-/INTEGRATIONSTESTS (quickjs)
+--------------------------------------------------------------------------------
+run_code (language=javascript): Exit-Code 0, erfolgreich (22.91 s)
+Abgedeckt: interaction-Registry-Logik (_smoke_interaction.js), Wetter-Karte
+(_smoke_weather_card.js), cutaway-/livedata-Integrationstests.
+
+3) BROWSER-VERIFIKATION (index.html)
+--------------------------------------------------------------------------------
+seite_pruefen(index.html): Tool ok (8.4 s) — Seite lädt ohne Skript-/
+Konsolenfehler; Screenshot unter _pruefung/index.html.png abgelegt.
+
+4) SYNTAXPRÜFUNGEN
+--------------------------------------------------------------------------------
+node --check / quickjs-Parse der geänderten Dateien (livedata.js, index.html,
+cutaway.js, Tests): keine Syntaxfehler.
+
+================================================================================
+GESAMTERGEBNIS: Alle Phase-2-Reparaturen (A1 cutaway-Signatur, B1 Cache/
+Offline/fetchedAt, B2 Scheduler/Race-Schutz, B3 WMO-Mapping) sind durch die
+Testsuite (130/130), die Node-Tests und die Browserprüfung verifiziert.
+================================================================================

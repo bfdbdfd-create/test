@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Planetary Earth Observatory</title>
+<style>
+  :root{
+    --panel-bg: rgba(10,16,28,0.82);
+    --accent:#4fc3f7;
+    --accent2:#7e57c2;
+    --text:#d7e3f4;
+    --muted:#8fa3bf;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);}
+  #canvas-container{position:absolute;inset:0;}
+  canvas{display:block;}
+
+  /* ---------- HUD ---------- */
+  #hud-top{
+    position:absolute;top:0;left:0;right:0;pointer-events:none;
+    display:flex;justify-content:space-between;align-items:flex-start;padding:14px 18px;
+    z-index:5;
+  }
+  #title-block h1{
+    font-size:17px;font-weight:600;letter-spacing:2px;text-transform:uppercase;
+    color:#fff;text-shadow:0 0 12px rgba(79,195,247,.6);
+  }
+  #title-block .sub{font-size:11px;color:var(--muted);letter-spacing:1px;margin-top:2px;}
+  #stats{
+    pointer-events:none;font-size:11px;color:var(--muted);text-align:right;line-height:1.5;
+    font-variant-numeric:tabular-nums;
+  }
+  #stats b{color:var(--accent);font-weight:600;}
+
+  /* ---------- Control panel ---------- */
+  #panel{
+    position:absolute;top:70px;right:14px;width:300px;max-height:calc(100% - 120px);
+    overflow-y:auto;background:var(--panel-bg);border:1px solid rgba(79,195,247,.25);
+    border-radius:10px;padding:14px 16px;backdrop-filter:blur(8px);z-index:10;
+    box-shadow:0 8px 32px rgba(0,0,0,.5);
+  }
+  /* V8.2: Kontextsensitive, einklappbare Panel-Sektionen (Progressive
+     Disclosure). IDs und Controls bleiben unverändert — nur die Darstellung
+     wird geordnet: jede Sektions-Gruppe hat einen Klick-Header. */
+  .pgroup{margin:0;}
+  .phead{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    width:100%;background:transparent;border:0;border-bottom:1px solid rgba(79,195,247,.18);
+    color:var(--accent);font:inherit;font-size:11.5px;font-weight:600;letter-spacing:1.6px;
+    text-transform:uppercase;text-align:left;padding:9px 2px 7px;margin:0 0 8px;cursor:pointer;
+    transition:color .15s;
+  }
+  .phead:hover{color:#9fdcff;}
+  .phead .chev{transition:transform .2s;font-size:10px;color:var(--muted);}
+  .pgroup.collapsed .phead .chev{transform:rotate(-90deg);}
+  .pbody{overflow:hidden;max-height:1200px;transition:max-height .28s ease,opacity .22s ease;opacity:1;}
+  .pgroup.collapsed .pbody{max-height:0;opacity:0;}
+  /* V8.2: HUD-Kontextzeile (Modus/Zeit/Selektion) — dezent, kontextbewusst */
+  #hud-ctx{
+    pointer-events:none;font-size:11px;color:var(--muted);text-align:right;line-height:1.6;
+    font-variant-numeric:tabular-nums;margin-top:2px;
+  }
+  #hud-ctx b{color:var(--accent);font-weight:600;}
+  /* V8.2: Panel-Einklapp-Toggle für kleinen Fenstern */
+  #panel.collapsed{display:none;}
+  #panel-toggle{
+    position:absolute;top:70px;right:14px;z-index:11;display:none;
+    background:var(--panel-bg);border:1px solid rgba(79,195,247,.35);color:var(--text);
+    border-radius:7px;padding:6px 10px;font-size:11.5px;cursor:pointer;font-family:inherit;
+  }
+  .ctl{margin-bottom:11px;}
+  .ctl label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text);margin-bottom:4px;}
+  .ctl label .val{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .ctl input[type=range]{width:100%;-webkit-appearance:none;height:4px;border-radius:2px;background:#20304a;outline:none;}
+  .ctl input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--accent);cursor:pointer;box-shadow:0 0 6px rgba(79,195,247,.8);
+  }
+  .ctl select{
+    width:100%;background:#101c30;color:var(--text);border:1px solid rgba(79,195,247,.3);
+    border-radius:5px;padding:5px 8px;font-size:12px;
+  }
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;}
+  .btn{
+    flex:1 1 auto;background:linear-gradient(135deg,#12314f,#0d2138);color:var(--text);
+    border:1px solid rgba(79,195,247,.35);border-radius:6px;padding:6px 10px;font-size:11.5px;
+    cursor:pointer;transition:all .15s;white-space:nowrap;
+  }
+  .btn:hover{background:linear-gradient(135deg,#1a4a75,#123153);border-color:var(--accent);}
+  .btn.active{background:linear-gradient(135deg,#1565c0,#0d47a1);border-color:var(--accent);box-shadow:0 0 10px rgba(79,195,247,.4);}
+  .divider{height:1px;background:rgba(79,195,247,.15);margin:12px 0;}
+  .hint{font-size:10.5px;color:var(--muted);line-height:1.5;}
+  /* Phase C: Model-Klassifikations-Labels (illustriert / Näherung / Proxy) */
+  .model-tag{display:inline-block;font-size:9px;letter-spacing:.8px;text-transform:uppercase;
+    border:1px solid rgba(255,180,60,.55);color:#ffb43c;border-radius:4px;padding:0 5px;
+    margin-left:6px;vertical-align:middle;font-weight:600;}
+  .model-tag.proxy{border-color:rgba(126,87,194,.7);color:#b39ddb;}
+
+  /* ---------- Loading overlay ---------- */
+  #loading{
+    position:absolute;inset:0;background:#000;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;z-index:100;transition:opacity .8s;
+    pointer-events:none; /* V2: reiner Lade-Schleier, blockiert UI-Klicks nicht */
+  }
+  #loading .logo{font-size:22px;letter-spacing:6px;text-transform:uppercase;color:#fff;
+    text-shadow:0 0 20px rgba(79,195,247,.8);margin-bottom:18px;}
+  #loading .bar-wrap{width:320px;height:3px;background:#12233c;border-radius:2px;overflow:hidden;}
+  #loading .bar{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s;}
+  #loading .status{margin-top:12px;font-size:11px;color:var(--muted);letter-spacing:1px;}
+
+  /* ---------- Footer info ---------- */
+  #footer{
+    position:absolute;bottom:12px;left:18px;font-size:10.5px;color:var(--muted);
+    z-index:5;pointer-events:none;letter-spacing:.5px;
+  }
+  #panel-toggle{
+    position:absolute;top:70px;right:14px;z-index:11;display:none;
+  }
+
+  /* ---------- V2: Premium-Navigation + Feinschliff ---------- */
+  #topnav{
+    position:absolute;top:12px;left:50%;transform:translateX(-50%);
+    display:flex;gap:6px;z-index:12;
+    background:rgba(8,14,26,0.72);border:1px solid rgba(79,195,247,0.22);
+    border-radius:10px;padding:6px 8px;
+    box-shadow:0 6px 24px rgba(0,0,0,0.45);
+  }
+  .nav-btn{
+    background:transparent;border:1px solid transparent;color:var(--muted);
+    font-size:11.5px;letter-spacing:0.4px;padding:6px 12px;border-radius:7px;
+    cursor:pointer;transition:all .18s;white-space:nowrap;font-family:inherit;
+  }
+  .nav-btn:hover{color:var(--text);border-color:rgba(79,195,247,0.35);}
+  .nav-btn.active{
+    color:#fff;background:linear-gradient(135deg,rgba(21,101,192,0.55),rgba(13,71,161,0.55));
+    border-color:var(--accent);box-shadow:0 0 10px rgba(79,195,247,0.35);
+  }
+  /* Glass-Feinschliff: dezenter Scrollbalken im Panel */
+  #panel::-webkit-scrollbar{width:8px;}
+  #panel::-webkit-scrollbar-thumb{background:rgba(79,195,247,0.25);border-radius:4px;}
+  #panel::-webkit-scrollbar-track{background:transparent;}
+  /* V8.2-Fix: Intro-Fly-in — KEINE Transform-Animation auf #topnav, sonst
+     verschiebt sich die Nav permanent aus dem Hit-Test (Klick-Timeouts). */
+  @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
+  /* Responsiv: Nav rutscht bei kleinen Breiten ueber den Footer, Panel schrumpft */
+  @media (max-width:1100px){ #topnav{top:auto;bottom:52px;} }
+  @media (max-width:820px){ #panel{width:252px;} }
+  /* Klick nach unten durchlassen, wo nur Deko liegt (Title, Stats, Footer) */
+  #hud-top{pointer-events:none;}
+  #hud-top #stats{pointer-events:none;}
+  #footer{pointer-events:none;}
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="hud-top">
+  <div id="title-block">
+    <h1>Planetary Earth Observatory</h1>
+    <div class="sub">Interaktives 3D-Erdenmodell &middot; Erdinneres, Seismus, Vulkane, Ozeane &amp; Tektonik</div>
+  </div>
+  <div id="stats">
+    <div>FPS: <b id="st-fps">--</b></div>
+    <div>Draw-Call-Aufl&ouml;sung: <b id="st-res">--</b></div>
+    <div>Qualit&auml;t: <b id="st-q">--</b></div>
+  </div>
+</div>
+
+<div id="topnav" role="navigation" aria-label="Hauptnavigation">
+  <button class="nav-btn active" data-target="sec-earth">&#127757; Earth Explorer</button>
+  <button class="nav-btn" data-target="sec-geo">&#127755; Geophysics Lab</button>
+  <button class="nav-btn" data-target="sec-live">&#128225; Earth Live</button>
+  <button class="nav-btn" data-target="sec-time">&#9201; Time Machine</button>
+  <button class="nav-btn" data-target="btn-cinematic">&#127916; Cinematic</button>
+</div>
+
+<div id="panel">
+  <button id="panel-hide" type="button" class="phead" style="margin:0 0 4px" title="Panel ein-/ausklappen">Observatory-Panel <span class="chev">&#9660;</span></button>
+  <div class="pgroup" data-group="earth">
+    <button class="phead" type="button">Sonne &amp; Beleuchtung <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Sonnenl&auml;nge <span class="val" id="v-sunlon">0&deg;</span></label>
+    <input type="range" id="sunlon" min="-180" max="180" step="0.5" value="35">
+  </div>
+  <div class="ctl">
+    <label>Sonnenbreite <span class="val" id="v-sunlat">15&deg;</span></label>
+    <input type="range" id="sunlat" min="-23.4" max="23.4" step="0.1" value="15">
+  </div>
+    </div>
+  </div>
+
+  <div class="pgroup" data-group="time" id="sec-time">
+    <button class="phead" type="button">Time Machine <span class="model-tag" title="Beschleunigte Sim-Zeit, kein echtes Wetter-Modell">illustrativ</span> <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Zeit-Geschwindigkeit <span class="val" id="v-timescale">1&times;</span></label>
+    <input type="range" id="timescale" min="0" max="2000" step="1" value="1">
+    <div class="hint" style="margin-top:3px">Time Machine: beschleunigt die Sim-Zeit (Tag/Nacht-Zyklus, Wolken-Drift).</div>
+  </div>
+    </div>
+  </div>
+
+  <div class="pgroup" data-group="atmo">
+    <button class="phead" type="button">Atmosph&auml;re &amp; Wolken <span class="model-tag" title="Visuelle Streuungsnäherung, keine radiative Übertragung">illustrativ</span> <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Streint&auml;rke <span class="val" id="v-atm">1.00</span></label>
+    <input type="range" id="atm" min="0" max="2.5" step="0.05" value="1.0">
+  </div>
+  <div class="ctl">
+    <label>Wolkendichte <span class="val" id="v-clouds">1.00</span></label>
+    <input type="range" id="clouds" min="0" max="2" step="0.05" value="1.0">
+  </div>
+  <div class="ctl">
+    <label>Wolken-Zoom <span class="val" id="v-cloudzoom">0.50</span></label>
+    <input type="range" id="cloudzoom" min="0.5" max="4" step="0.05" value="0.5">
+  </div>
+  <div class="ctl">
+    <label>Wolken-Panorama <span class="val" id="v-cloudpan">0.00</span></label>
+    <input type="range" id="cloudpan" min="0" max="1" step="0.01" value="0">
+  </div>
+  <div class="ctl">
+    <label>Wolken-Deckenh&ouml;he <span class="val" id="v-cloudalt">1.00</span></label>
+    <input type="range" id="cloudalt" min="0.5" max="2" step="0.05" value="1.0">
+  </div>
+    </div>
+  </div>
+
+  <div class="pgroup collapsed" data-group="ocean">
+    <button class="phead" type="button">Ozean <span class="model-tag" title="Synthetische Strömungsfelder — keine Ozean-Zirkulation">didaktisch</span> <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Glanz (Glossiness) <span class="val" id="v-gloss">0.55</span></label>
+    <input type="range" id="gloss" min="0.05" max="0.98" step="0.01" value="0.55">
+  </div>
+  <div class="ctl">
+    <label>Wellen-Amplitude <span class="val" id="v-wave">1.00</span></label>
+    <input type="range" id="wave" min="0" max="3" step="0.05" value="1.0">
+  </div>
+    </div>
+  </div>
+
+  <div class="pgroup" data-group="geo" id="sec-geo">
+    <button class="phead" type="button">Geophysics Lab &mdash; Tektonik <span class="model-tag" title="Kinematische Näherung (Euler-Pole, starre Rotation)">Näherung</span> <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Layer</label>
+    <div class="btn-row">
+      <label style="font-size:11px"><input type="checkbox" id="cb-plates" checked> Platten</label>
+      <label style="font-size:11px"><input type="checkbox" id="cb-boundaries" checked> Grenzen</label>
+    </div>
+    <div class="btn-row" style="margin-top:4px">
+      <label style="font-size:11px;color:#ff7a3c"><input type="checkbox" id="cb-divergent" checked> Divergent</label>
+      <label style="font-size:11px;color:#ff3c5c"><input type="checkbox" id="cb-convergent" checked> Konvergent</label>
+      <label style="font-size:11px;color:#3cff9a"><input type="checkbox" id="cb-transform" checked> Transform</label>
+    </div>
+  </div>
+  <div class="ctl">
+    <label>Platte w&auml;hlen</label>
+    <select id="select-plate"><option value="">&ndash; keine &ndash;</option></select>
+  </div>
+  <div class="ctl">
+    <label>Plattendrift <span class="val" id="v-drift">0 Myr</span></label>
+    <input type="range" id="drift" min="0" max="100" step="0.5" value="0">
+    <div class="btn-row" style="margin-top:4px">
+      <button id="btn-drift">&#9654; Drift abspielen</button>
+    </div>
+  </div>
+  <div id="plate-info" style="font-size:11px;line-height:1.5;margin-bottom:6px">
+    <div class="hint">Platte w&auml;hlen, um kinematische Daten zu sehen.</div>
+  </div>
+  <div class="hint">Grenzfarben: orange = divergent, rot = konvergent, gr&uuml;n = transform.
+    Drift ist eine kinematische Illustration (starre Rotation, plates.js).</div>
+    </div>
+  </div>
+
+  <div class="pgroup" data-group="live" id="sec-live">
+    <button class="phead" type="button">Earth Live &mdash; Echtzeit-Daten <span class="model-tag" id="live-tag" title="Wird je Modus gesetzt">simulation</span> <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Datenquelle</label>
+    <select id="data-mode">
+      <option value="simulation" selected>Simulation (Presets/Modelle)</option>
+      <option value="live">Echtzeit (USGS &amp; Open-Meteo)</option>
+    </select>
+    <div class="hint">Live = Erdbeben der letzten 24 h (USGS) + lokales Wetter (Open-Meteo).
+      Bei Netzwerkfehler wird der letzte Cache <b>gekennzeichnet</b> weiterverwendet (nie als LIVE).</div>
+  </div>
+  <div class="ctl">
+    <label>Live-Layer</label>
+    <div class="btn-row">
+      <label style="font-size:11px"><input type="checkbox" id="cb-live-quakes"> Erdbeben (USGS)</label>
+      <label style="font-size:11px"><input type="checkbox" id="cb-live-weather"> Wetter (Open-Meteo)</label>
+    </div>
+  </div>
+  <div id="live-status" style="font-size:11px;line-height:1.5;margin-bottom:6px">
+    <div class="hint">Modus: <b id="live-mode-label">Simulation</b> &middot; quake.js Presets aktiv.</div>
+  </div>
+  <!-- Stage 12c: Wetter-Karte (Open-Meteo, LIVE/OFFLINE_CACHED gekennzeichnet) -->
+  <div id="live-weather-card" style="display:none;margin:0 0 8px;padding:8px 10px;border:1px solid #3a6a8a;border-radius:6px;background:rgba(20,40,60,0.55)">
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+      <span id="live-weather-icon" style="font-size:20px" aria-hidden="true"></span>
+      <b id="live-weather-place" style="font-size:12px">–</b>
+      <span id="live-weather-badge" style="font-size:9px;font-weight:700;padding:1px 6px;border-radius:8px;background:#4caf78;color:#04110a">LIVE</span>
+    </div>
+    <div id="live-weather-desc" style="font-size:11px;color:#a9c6de;margin-bottom:4px">–</div>
+    <div id="live-weather-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:11px;color:#d7e7f2"></div>
+    <div id="live-weather-time" class="hint" style="margin-top:4px;font-size:10px"></div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="pgroup" data-group="view">
+    <button class="phead" type="button">Darstellung &amp; Qualit&auml;t <span class="chev">&#9660;</span></button>
+    <div class="pbody">
+  <div class="ctl">
+    <label>Visualisierung</label>
+    <select id="viewmode">
+      <option value="0">Nat&uuml;rliche Farben</option>
+      <option value="1">Topographie</option>
+      <option value="2">Nachtdlichter</option>
+      <option value="3">Atmosph&auml;rische Streuung (Solo)</option>
+      <option value="4">Wireframe / Lab</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <label>Render-Qualit&auml;t</label>
+    <select id="quality">
+      <option value="auto" selected>Auto (adaptiv)</option>
+      <option value="0.75">0.75&times;</option>
+      <option value="1">1.0&times;</option>
+      <option value="1.5">1.5&times;</option>
+      <option value="2">2.0&times; (Rendu)</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <label>Cine-Preset</label>
+    <select id="cine-quality">
+      <option value="eco">&Oslash;kologisch (Eco)</option>
+      <option value="standard">Standard</option>
+      <option value="high" selected>High</option>
+      <option value="ultra">Cinematic Ultra</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <label>Effekt-Intensit&auml;t <span class="val" id="v-fx">100%</span></label>
+    <input type="range" id="fx" min="0" max="150" step="5" value="100">
+    <div class="hint">Skaliert Bloom-/Glow-Effekte, Partikeldichte und die Intensit&auml;t der Choreo-Effekte.</div>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="btn-rotate">Auto-Rotation</button>
+    <button class="btn" id="btn-cinematic">&#127916; CINEMATIC</button>
+    <button class="btn" id="btn-sunset">Cinematic Sunset</button>
+    <button class="btn" id="btn-reset">Kamera Reset</button>
+  </div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="hint">
+    <b>Steuerung:</b> Linke Maus = orbit &middot; Rad = Zoom &middot; Rechte Maus = Pan.<br>
+    Alle Oberfl&auml;chen werden im Fragment-Shader aus Bilddaten (Blue Marble, Black Marble, Terrain) erzeugt (Kontinente, Relief-Schatten, Eis, Ozean-Glanz, Nachtwolken&shy;lichter). <b>Hinweis:</b> Die Relief-Terms stammen aus einer <i>Normal-Map</i> &mdash; ein Beleuchtungs-Relief, <b>kein Elevations-/H&ouml;henmodell</b>; Topographie-Ansicht ist illustrativ.
+  </div>
+</div>
+
+<div id="hud-ctx"></div>
+<div id="loading">
+  <div class="logo">Earth Observatory</div>
+  <div class="bar-wrap"><div class="bar" id="load-bar"></div></div>
+  <div class="status" id="load-status">Initialisiere Renderer &amp; Module&hellip;</div>
+</div>
+
+<div id="footer">Planetary Earth Observatory &middot; WebGL2 &middot; alle Physik/Visualisierung clientseitig simuliert</div>
+
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="cine_engine.js"></script>
+<script src="plates.js"></script>
+<script src="plates3d.js"></script>
+<script src="main.js"></script>
+<script src="interaction.js"></script>
+<script src="cutaway.js"></script>
+<script src="quake.js"></script>
+<script src="vfx_engine.js"></script>
+<script src="volcano.js"></script>
+<script src="ocean.js"></script>
+<script src="weather.js"></script>
+<script src="time.js"></script>
+<script src="analytics.js"></script>
+<script src="livedata.js"></script>
+<script>
+/* ==== V2: Premium-Navigation — sanftes Scrollen zu Panel-Sektionen ==== */
+(function () {
+  var nav = document.getElementById('topnav');
+  if (!nav) return;
+  var btns = nav.querySelectorAll('.nav-btn');
+  btns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-target');
+      /* Cinematic: Button direkt ausloesen (kein Sektions-Scroll) */
+      var cineBtn = document.getElementById('btn-cinematic');
+      if (id === 'btn-cinematic' && cineBtn) { cineBtn.click(); return; }
+      var target = id && document.getElementById(id);
+      if (!target) return;
+      var panel = document.getElementById('panel');
+      if (panel) {
+        panel.scrollTo({ top: Math.max(0, target.offsetTop - 72), behavior: 'smooth' });
+      }
+      btns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+    });
+  });
+})();
+</script>
+<script>
+/* ==== V8.2: Progressive Disclosure — einklappbare Panel-Sektionen +
+       Panel-Toggle + kontextsensitive HUD-Zeile. Aendert keine IDs/Controls,
+       nur Darstellung; Nav-Sektionen werden beim Ziel-Klick geoeffnet. ==== */
+(function () {
+  /* 1) Sektions-Header: Klick klappt die Gruppe auf/zu */
+  document.querySelectorAll('.pgroup > .phead').forEach(function (head) {
+    head.addEventListener('click', function () {
+      head.parentElement.classList.toggle('collapsed');
+    });
+  });
+
+  /* 2) Panel-Toggle (Zeigt/verbirgt das gesamte Panel — Earth bleibt frei) */
+  var panel = document.getElementById('panel');
+  var hideBtn = document.getElementById('panel-hide');
+  function setPanelVisible(vis) {
+    if (!panel || !hideBtn) return;
+    panel.style.display = vis ? '' : 'none';
+    var tg = document.getElementById('panel-toggle');
+    if (tg) tg.style.display = vis ? 'none' : 'block';
+  }
+  /* Mini-Toggle-Button fuer den Fall, dass das Panel versteckt ist */
+  if (panel && !document.getElementById('panel-toggle')) {
+    var tg = document.createElement('button');
+    tg.id = 'panel-toggle';
+    tg.type = 'button';
+    tg.textContent = 'Panel einblenden';
+    tg.addEventListener('click', function () { setPanelVisible(true); });
+    document.body.appendChild(tg);
+  }
+  if (hideBtn) hideBtn.addEventListener('click', function () { setPanelVisible(false); });
+
+  /* 3) Nav: Ziel-Sektion oeffnen (falls zugeklappt), dann scrollen */
+  var nav = document.getElementById('topnav');
+  if (nav) {
+    nav.querySelectorAll('.nav-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-target');
+        if (!id || id === 'btn-cinematic') return; /* handled elsewhere */
+        var target = document.getElementById(id);
+        if (!target) return;
+        setPanelVisible(true);
+        var grp = target.closest ? target.closest('.pgroup') : null;
+        if (grp) grp.classList.remove('collapsed');
+        if (panel) panel.scrollTo({ top: Math.max(0, target.offsetTop - 72), behavior: 'smooth' });
+      });
+    });
+  }
+
+  /* 4) HUD-Kontextzeile: aktiver Modus, Sim-Zeit, Selektion (dezent, rechts) */
+  var ctx = document.getElementById('hud-ctx');
+  if (ctx) {
+    setInterval(function () {
+      var mode = 'Earth Explorer';
+      var act = document.querySelector('#topnav .nav-btn.active');
+      if (act) mode = act.textContent.trim().replace(/^[^A-Za-zÄÖÜäöü]*\s*/, '');
+      var simEl = document.getElementById('v-simtime') || document.getElementById('simtime');
+      var sim = simEl ? simEl.textContent : '';
+      var sel = (window.__earthScene && window.__earthScene.getSelected)
+        ? window.__earthScene.getSelected() : null;
+      var selTxt = sel && sel.id ? ' · <b>' + sel.id + '</b>' : '';
+      ctx.innerHTML = 'Modus: <b>' + mode + '</b>' + (sim ? ' · T ' + sim : '') + selTxt;
+    }, 1000);
+  }
+})();
+</script>
+<script>
+/* ==== Stage 12: Earth Live — Regler-Verdrahtung ==== */
+(function () {
+  var sel = document.getElementById('data-mode');
+  var tag = document.getElementById('live-tag');
+  var lbl = document.getElementById('live-mode-label');
+  var statusBox = document.getElementById('live-status');
+  var cbQ = document.getElementById('cb-live-quakes');
+  var cbW = document.getElementById('cb-live-weather');
+  if (!sel || !window.LiveData) return;
+
+  function setTag(text, color) {
+    if (tag) { tag.textContent = text; tag.style.color = color || ''; }
+  }
+  function renderStatus() {
+    if (!statusBox) return;
+    var q = window.LiveData.quakes, w = window.LiveData.weather;
+    var lines = ['Modus: <b id="live-mode-label">' +
+      (window.LiveData.getMode() === 'live' ? 'Echtzeit' : 'Simulation') + '</b>'];
+    /* V5: Freshness — Relative Altersanzeige + Ampel-Farbe, damit der
+       Nutzer den Datenstand auf einen Blick erkennt (NASA-Status-Look). */
+    function freshSpan(fetchedAt, offline) {
+      if (!fetchedAt) return '<span style="color:#8fa3b3">unbekannt</span>';
+      var ageMin = Math.max(0, (Date.now() - fetchedAt) / 60000);
+      var txt = ageMin < 1 ? 'gerade eben' :
+        ageMin < 60 ? ('vor ' + Math.round(ageMin) + ' Min') :
+        ('vor ' + (ageMin / 60).toFixed(1) + ' Std');
+      var col = (offline || ageMin > 180) ? '#c78a3a' : (ageMin > 60 ? '#a9c6de' : '#4caf78');
+      return '<span style="color:' + col + ';font-weight:600" title="' +
+        new Date(fetchedAt).toLocaleString() + '">' + txt + '</span>';
+    }
+    if (q && q.count) {
+      var when = q.fetchedAt ? new Date(q.fetchedAt).toLocaleTimeString() : '–';
+      lines.push('Erdbeben: <b>' + q.count + '</b> &middot; ' + freshSpan(q.fetchedAt, q.offline) +
+        (q.offline ? ' <span style="color:#c78a3a">CACHE offline</span>' : ' live'));
+      if (q.items[0]) {
+        var e = q.items[0];
+        lines.push('Stärkstes: M ' + e.mag.toFixed(1) + ' &middot; ' + (e.place || e.name));
+      }
+    }
+    if (w && w.error) lines.push('Wetter-Fehler: ' + w.error);
+    if (w && w.fetchedAt) lines.push('Wetterdaten: ' + freshSpan(w.fetchedAt, w.offline));
+    /* V5: Attribution als dezente Fußzeile (Datenherkunft offenzulegen). */
+    lines.push('<span style="display:block;margin-top:4px;font-size:9px;color:#5f7385">' +
+      'Daten: USGS FDSN &middot; Open-Meteo — visualisiert in Planetary Earth Observatory</span>');
+    statusBox.innerHTML = lines.join('<br>');
+  }
+
+  /* ---- Stage 12c: Wetter-Karte ---- */
+  var wCard = document.getElementById('live-weather-card');
+  /* B3: WMO-Mapping kommt zentral aus livedata.js (wmoDescribe) — kein
+     lokales Index-/Clamp-Lookup mehr (unbekannte Codes wurden sonst
+     fälschlich als 'Gewitter mit Hagel' interpretiert). */
+  function wmoInfo(rec) {
+    var w = window.LiveData;
+    if (w && w.wmoDescribe) return w.wmoDescribe(rec.weatherCode);
+    /* Fallback bis livedata geladen ist: keine erfundene Interpretation */
+    return { text: 'Unbekannter Wettercode', icon: '❔', known: false };
+  }
+  function renderWeatherCard(rec) {
+    if (!wCard) return;
+    if (!rec) { wCard.style.display = 'none'; return; }
+    var info = wmoInfo(rec);
+    var badge = document.getElementById('live-weather-badge');
+    var isLive = rec.dataKind === 'LIVE';
+    if (badge) {
+      badge.textContent = isLive ? 'LIVE' : 'CACHE (offline)';
+      badge.style.background = isLive ? '#4caf78' : '#c78a3a';
+    }
+    document.getElementById('live-weather-icon').textContent = info.icon;
+    document.getElementById('live-weather-place').textContent =
+      'Epizentrum ' + Number(rec.lat).toFixed(2) + '°, ' + Number(rec.lon).toFixed(2) + '°';
+    document.getElementById('live-weather-desc').textContent = info.text;
+    var g = document.getElementById('live-weather-grid');
+    g.innerHTML =
+      '<span>🌡️ ' + (rec.temp != null ? rec.temp + ' °C' : '–') + '</span>' +
+      '<span>💧 ' + (rec.humidity != null ? rec.humidity + ' %' : '–') + '</span>' +
+      '<span>🌬️ ' + (rec.wind != null ? rec.wind + ' km/h' : '–') +
+        (rec.windDir != null ? ' (' + rec.windDir + '°)' : '') + '</span>' +
+      '<span>🔽 ' + (rec.pressure != null ? rec.pressure + ' hPa' : '–') + '</span>' +
+      '<span>🌧️ ' + (rec.precip != null ? rec.precip + ' mm' : '–') + '</span>';
+    var t = document.getElementById('live-weather-time');
+    t.textContent = 'Stand: ' + (rec.time || '–') + ' · Quelle: Open-Meteo' +
+      (isLive ? '' : ' · Offline-Cache, nicht live');
+    wCard.style.display = cbW && cbW.checked ? '' : 'none';
+  }
+
+  sel.addEventListener('change', function () {
+    var m = window.LiveData.setMode(sel.value);
+    setTag(m === 'live' ? 'LIVE' : 'simulation', m === 'live' ? '#4caf78' : '');
+    renderStatus();
+    if (m !== 'live' && wCard) wCard.style.display = 'none';
+    /* Beben-Layer automatisch an im Live-Modus */
+    if (m === 'live' && cbQ && !cbQ.checked) { cbQ.checked = true; cbQ.dispatchEvent(new Event('change')); }
+  });
+
+  if (cbQ) cbQ.addEventListener('change', function () {
+    if (!cbQ.checked) return;
+    window.LiveData.fetchQuakes(1.0).then(function (q) {
+      if (q && q.items.length && window.CineEngine) {
+        window.CineEngine.emit('live:quake-highlight', q.items[0]);
+      }
+      renderStatus();
+    });
+  });
+  if (cbW) cbW.addEventListener('change', function () {
+    if (!cbW.checked) { if (wCard) wCard.style.display = 'none'; return; }
+    var w = window.LiveData.weather;
+    var strongest = w && w.items && Object.keys(w.items).length
+      ? w.items[Object.keys(w.items)[0]] : null;
+    window.LiveData.fetchWeather(
+      strongest ? strongest.lat : 52.52,
+      strongest ? strongest.lon : 13.41
+    ).then(function (rec) { renderWeatherCard(rec); renderStatus(); });
+  });
+
+  window.LiveData.on(function (ev) {
+    if (ev.type === 'quakes' || ev.type === 'weather' || ev.type === 'mode') {
+      if (ev.type === 'mode' && ev.payload && ev.payload.mode) {
+        sel.value = ev.payload.mode;
+        setTag(ev.payload.mode === 'live' ? 'LIVE' : 'simulation', ev.payload.mode === 'live' ? '#4caf78' : '');
+        if (ev.payload.mode !== 'live' && wCard) wCard.style.display = 'none';
+      }
+      if (ev.type === 'weather') {
+        /* neuste gemeldete Wetterdaten in die Karte schreiben */
+        var w = window.LiveData.weather;
+        var rec = w && w.items ? w.items[Object.keys(w.items)[Object.keys(w.items).length - 1]] : null;
+        renderWeatherCard(rec);
+      }
+      renderStatus();
+    }
+  });
+  renderStatus();
+  /* V5: relative Freshness-Anzeige alle 60 s frisch halten (auch ohne neue
+     Events) — die Ampel-Farbe wechselt so z. B. von gruen auf gelb. */
+  setInterval(renderStatus, 60000);
+})();
+</script>
+</body>
+</html>
